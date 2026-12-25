@@ -256,7 +256,7 @@ ok(strpos($main, "Configuration::get('PS_SSL_ENABLED', null, \$idGroup, \$idShop
 ok(strpos($main, 'if (LoginAsCustomerToken::multistoreActive()) {' . "\n" . '            return $this->buildMultistoreConnectLink') !== false, 'the multistore branch is gated on the feature');
 ok(strpos($main, 'if (!Shop::isFeatureActive() || Shop::getContext() == Shop::CONTEXT_SHOP) {' . "\n" . "            return '';") !== false, 'the back-office notice is gated on multistore + non-shop context');
 ok(strpos($main, 'alert alert-warning') !== false, 'the notice uses the back-office alert class');
-ok(strpos($main, "\$this->version = '1.1.1'") !== false, 'module version is 1.1.1');
+ok(strpos($main, "\$this->version = '1.") !== false && strpos($main, "\$this->version = '1.0.") === false && strpos($main, "\$this->version = '1.1.0'") === false, 'module version is 1.1.1 or later');
 ok(strpos($ctrl, 'LoginAsCustomerToken::customerBelongsToCurrentShop($target)') !== false, 'the front controller checks the customer against the current shop');
 ok(strpos($ctrl, 'LoginAsCustomerToken::redeem($idCustomer, $idEmployee, $token, $idShop)') !== false, 'the front controller redeems with the current shop id');
 ok(strpos($ctrl, '(int) $this->context->shop->id') !== false, 'the redeeming shop id comes from the request context');

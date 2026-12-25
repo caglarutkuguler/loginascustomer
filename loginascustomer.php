@@ -19,6 +19,7 @@ if (!defined('_PS_VERSION_')) {
 }
 
 require_once dirname(__FILE__) . '/classes/LoginAsCustomerToken.php';
+require_once dirname(__FILE__) . '/classes/LoginAsCustomerSession.php';
 require_once dirname(__FILE__) . '/classes/MegVentureReviewNudge.php';
 
 class LoginAsCustomer extends Module
@@ -27,7 +28,7 @@ class LoginAsCustomer extends Module
     {
         $this->name = 'loginascustomer';
         $this->tab = 'administration';
-        $this->version = '1.1.2';
+        $this->version = '1.2.0';
         $this->author = 'MEG Venture';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -49,6 +50,12 @@ class LoginAsCustomer extends Module
             && $this->registerHook('displayAdminCustomers')
             && $this->registerHook('displayAdminOrder')
             && $this->registerHook('actionGetAdminOrderButtons')
+            && LoginAsCustomerSession::installSchema()
+            && $this->registerHook('displayHeader')
+            && $this->registerHook('displayBeforeBodyClosingTag')
+            && $this->registerHook('displayFooter')
+            && $this->registerHook('actionCustomerLogoutBefore')
+            && Configuration::updateValue('LOGINASCUSTOMER_SESSION', LoginAsCustomerSession::DEFAULT_MINUTES)
             && Configuration::updateValue('LOGINASCUSTOMER_LANDING', 'my-account')
             && Configuration::updateValue('LOGINASCUSTOMER_TTL', 15)
             && Configuration::updateValue('LOGINASCUSTOMER_ON_CUSTOMER', 1)
@@ -61,10 +68,12 @@ class LoginAsCustomer extends Module
     {
         LoginAsCustomerReviewNudge::onUninstall();
         LoginAsCustomerToken::uninstallSchema();
+        LoginAsCustomerSession::uninstallSchema();
 
         foreach (array(
             'LOGINASCUSTOMER_LANDING',
             'LOGINASCUSTOMER_TTL',
+            'LOGINASCUSTOMER_SESSION',
             'LOGINASCUSTOMER_ON_CUSTOMER',
             'LOGINASCUSTOMER_ON_ORDER',
             'LOGINASCUSTOMER_NEWTAB',
@@ -133,6 +142,7 @@ class LoginAsCustomer extends Module
 
         $output .= $this->renderInfoPanel();
         $output .= $this->renderForm();
+        $output .= $this->renderSessionsPanel();
 
         $configureUrl = $this->context->link->getAdminLink('AdminModules', true) . '&configure=' . $this->name;
         $output .= LoginAsCustomerReviewNudge::render($this, $configureUrl);
@@ -216,6 +226,7 @@ class LoginAsCustomer extends Module
 
         Configuration::updateValue('LOGINASCUSTOMER_LANDING', $landing);
         Configuration::updateValue('LOGINASCUSTOMER_TTL', $ttl);
+        Configuration::updateValue('LOGINASCUSTOMER_SESSION', LoginAsCustomerSession::minutes(Tools::getValue('LOGINASCUSTOMER_SESSION')));
         Configuration::updateValue('LOGINASCUSTOMER_ON_CUSTOMER', (int) (bool) Tools::getValue('LOGINASCUSTOMER_ON_CUSTOMER'));
         Configuration::updateValue('LOGINASCUSTOMER_ON_ORDER', (int) (bool) Tools::getValue('LOGINASCUSTOMER_ON_ORDER'));
         Configuration::updateValue('LOGINASCUSTOMER_NEWTAB', (int) (bool) Tools::getValue('LOGINASCUSTOMER_NEWTAB'));
@@ -236,6 +247,157 @@ class LoginAsCustomer extends Module
         ));
 
         return $this->display(__FILE__, 'views/templates/admin/configure.tpl');
+    }
+
+    /**
+     * The session a member of staff opened in this browser, or null.
+     *
+     * Null for every ordinary customer session: only the cookie values written by the connect
+     * link, signed for this customer, make one.
+     *
+     * @return array|null id_employee, id_session, until, expired
+     */
+    public function getStaffSession()
+    {
+        $cookie = isset($this->context->cookie) ? $this->context->cookie : null;
+        $customer = isset($this->context->customer) ? $this->context->customer : null;
+        if (!$cookie || !$customer || !$customer->id || !$customer->isLogged()) {
+            return null;
+        }
+        $values = array();
+        foreach (array('lac_until', 'lac_emp', 'lac_sid', 'lac_sig') as $key) {
+            $values[$key] = isset($cookie->{$key}) ? $cookie->{$key} : '';
+        }
+
+        return LoginAsCustomerSession::read($values, LoginAsCustomerToken::readSecret(), (int) $customer->id, time());
+    }
+
+    /**
+     * Ends a staff session: records the end, removes its marks and signs the customer out.
+     *
+     * @param array $state result of getStaffSession()
+     * @param string $by staff or expired
+     */
+    public function endStaffSession(array $state, $by)
+    {
+        LoginAsCustomerSession::end((int) $state['id_session'], $by, time());
+        if (class_exists('PrestaShopLogger')) {
+            PrestaShopLogger::addLog(
+                sprintf(
+                    'Login As Customer: session of employee #%d as customer #%d ended (%s)',
+                    (int) $state['id_employee'],
+                    (int) $this->context->customer->id,
+                    $by
+                ),
+                1,
+                null,
+                'Customer',
+                (int) $this->context->customer->id,
+                true,
+                (int) $state['id_employee']
+            );
+        }
+        $cookie = $this->context->cookie;
+        foreach (array('lac_until', 'lac_emp', 'lac_sid', 'lac_sig') as $key) {
+            unset($cookie->{$key});
+        }
+        $this->context->customer->logout();
+    }
+
+    /**
+     * Every storefront page: a staff session past its time is ended before anything is shown.
+     */
+    public function hookDisplayHeader($params)
+    {
+        $state = $this->getStaffSession();
+        if ($state !== null && $state['expired']) {
+            $this->endStaffSession($state, 'expired');
+            Tools::redirect('index.php');
+        }
+
+        return '';
+    }
+
+    /**
+     * The ordinary "Sign out" of the theme, used inside a staff session: the record gets its end.
+     */
+    public function hookActionCustomerLogoutBefore($params)
+    {
+        $state = $this->getStaffSession();
+        if ($state !== null) {
+            LoginAsCustomerSession::end((int) $state['id_session'], 'signout', time());
+        }
+    }
+
+    public function hookDisplayBeforeBodyClosingTag($params)
+    {
+        return $this->renderStaffBanner();
+    }
+
+    /** PrestaShop 1.6 themes have no hook before the closing body tag. */
+    public function hookDisplayFooter($params)
+    {
+        return version_compare(_PS_VERSION_, '1.7.0.0', '<') ? $this->renderStaffBanner() : '';
+    }
+
+    /**
+     * Banner of a staff session. Empty for everybody else.
+     */
+    private function renderStaffBanner()
+    {
+        static $shown = false;
+
+        $state = $this->getStaffSession();
+        if ($shown || $state === null || $state['expired']) {
+            return '';
+        }
+        $shown = true;
+        $customer = $this->context->customer;
+        $this->context->smarty->assign(array(
+            'lac_banner_text' => sprintf(
+                $this->l('You are viewing the shop as %1$s (%2$s). The session ends at %3$s; the customer is then signed out.'),
+                trim($customer->firstname . ' ' . $customer->lastname),
+                $customer->email,
+                date('H:i', (int) $state['until'])
+            ),
+            'lac_end_url' => $this->context->link->getModuleLink($this->name, 'end', array(), (bool) Configuration::get('PS_SSL_ENABLED')),
+            'lac_end_key' => LoginAsCustomerSession::endKey(LoginAsCustomerToken::readSecret(), (int) $customer->id, (int) $state['id_session']),
+        ));
+
+        return $this->display(__FILE__, 'views/templates/hook/banner.tpl');
+    }
+
+    /**
+     * The newest sessions, for the configuration page.
+     */
+    private function renderSessionsPanel()
+    {
+        if (!LoginAsCustomerSession::schemaExists()) {
+            LoginAsCustomerSession::installSchema();
+        }
+        LoginAsCustomerSession::prune(time());
+        $ended = array(
+            'staff' => $this->l('ended by staff'),
+            'expired' => $this->l('time ran out'),
+            'signout' => $this->l('signed out'),
+        );
+        $rows = array();
+        foreach (LoginAsCustomerSession::recent(50) as $row) {
+            $rows[] = array(
+                'start' => $row['date_start'],
+                'employee' => trim($row['e_first'] . ' ' . $row['e_last']) !== '' ? trim($row['e_first'] . ' ' . $row['e_last']) : '#' . (int) $row['id_employee'],
+                'customer' => trim($row['c_first'] . ' ' . $row['c_last']) !== '' ? trim($row['c_first'] . ' ' . $row['c_last']) . ' (' . $row['c_email'] . ')' : '#' . (int) $row['id_customer'],
+                'end' => $row['date_end'] ? $row['date_end'] : '',
+                'until' => $row['date_until'],
+                'how' => $row['date_end'] && isset($ended[$row['ended_by']]) ? $ended[$row['ended_by']] : '',
+            );
+        }
+        $this->context->smarty->assign(array(
+            'lac_sessions' => $rows,
+            'lac_keep_days' => LoginAsCustomerSession::KEEP_DAYS,
+        ));
+
+        return $this->display(__FILE__, 'views/templates/admin/sessions.tpl');
     }
 
     private function renderForm()
@@ -289,6 +451,13 @@ class LoginAsCustomer extends Module
                         ),
                     ),
                     array(
+                        'type' => 'text',
+                        'label' => $this->l('Session length (minutes)'),
+                        'name' => 'LOGINASCUSTOMER_SESSION',
+                        'class' => 'fixed-width-sm',
+                        'desc' => $this->l('How long the storefront session lasts once you are connected as the customer. After that the customer is signed out automatically and the storefront shows nothing of the account any more. Between 5 and 240 minutes; 30 by default.'),
+                    ),
+                    array(
                         'type' => 'switch',
                         'label' => $this->l('Open storefront in a new tab'),
                         'name' => 'LOGINASCUSTOMER_NEWTAB',
@@ -317,6 +486,7 @@ class LoginAsCustomer extends Module
             'fields_value' => array(
                 'LOGINASCUSTOMER_LANDING' => Configuration::get('LOGINASCUSTOMER_LANDING'),
                 'LOGINASCUSTOMER_TTL' => (int) Configuration::get('LOGINASCUSTOMER_TTL'),
+                'LOGINASCUSTOMER_SESSION' => LoginAsCustomerSession::minutes(Configuration::get('LOGINASCUSTOMER_SESSION')),
                 'LOGINASCUSTOMER_ON_CUSTOMER' => (int) Configuration::get('LOGINASCUSTOMER_ON_CUSTOMER'),
                 'LOGINASCUSTOMER_ON_ORDER' => (int) Configuration::get('LOGINASCUSTOMER_ON_ORDER'),
                 'LOGINASCUSTOMER_NEWTAB' => (int) Configuration::get('LOGINASCUSTOMER_NEWTAB'),

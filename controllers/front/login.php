@@ -12,6 +12,7 @@ if (!defined('_PS_VERSION_')) {
 }
 
 require_once _PS_MODULE_DIR_ . 'loginascustomer/classes/LoginAsCustomerToken.php';
+require_once _PS_MODULE_DIR_ . 'loginascustomer/classes/LoginAsCustomerSession.php';
 
 class LoginascustomerLoginModuleFrontController extends ModuleFrontController
 {
@@ -166,6 +167,23 @@ class LoginascustomerLoginModuleFrontController extends ModuleFrontController
             $this->context->customer = $customer;
         }
 
+        // The session is limited in time and marked, so the storefront can show the staff banner
+        // and sign the customer out when the time is over. The marks are signed for this customer.
+        if (isset($this->context->cookie)) {
+            $now = time();
+            $until = $now + 60 * LoginAsCustomerSession::minutes(Configuration::get('LOGINASCUSTOMER_SESSION'));
+            $idSession = LoginAsCustomerSession::start($idEmployee, $idCustomer, $idShop, $now, $until);
+            $this->context->cookie->lac_until = $until;
+            $this->context->cookie->lac_emp = $idEmployee;
+            $this->context->cookie->lac_sid = $idSession;
+            $this->context->cookie->lac_sig = LoginAsCustomerSession::sign(
+                LoginAsCustomerToken::readSecret(),
+                $idCustomer,
+                $idEmployee,
+                $until,
+                $idSession
+            );
+        }
         if (isset($this->context->cookie)) {
             $this->context->cookie->write();
         }

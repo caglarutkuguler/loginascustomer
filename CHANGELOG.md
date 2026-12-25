@@ -4,6 +4,29 @@ All notable changes to this module are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.2.0
+
+### Added
+
+- **The session is limited in time.** Until now only the connect link expired; once it was
+  used, the storefront stayed signed in as the customer until someone signed out. The session
+  now ends by itself after "Session length" (30 minutes by default, 5 to 240): the customer is
+  signed out and the storefront shows nothing of the account any more.
+- **Banner on the storefront.** While you are connected as a customer, a bar at the bottom of
+  every page says whose account you are looking at and when the session ends, with an
+  "End session" button. A customer who signs in the ordinary way never sees it.
+- **Session record** on the configuration page: who connected as which customer, from when
+  to when and how the session ended. No password, no address of the computer and nothing of
+  what was looked at is kept; records older than 180 days are removed. The entries in
+  Advanced Parameters > Logs stay as they were.
+
+### Notes
+
+- One table is added (`loginascustomer_session`) and four hooks are registered
+  (`displayHeader`, `displayBeforeBodyClosingTag`, `displayFooter`,
+  `actionCustomerLogoutBefore`). Sessions opened before
+  the update carry no time limit; sign out of them by hand.
+
 ## 1.1.2
 
 ### Fixed
