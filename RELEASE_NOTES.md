@@ -2,6 +2,13 @@
 
 _Only customer-relevant changes are listed. Internal refactoring, tests and housekeeping are omitted._
 
+## 1.2.0
+
+### New
+- The session is limited in time. Until now only the connect link expired; once it was used, the storefront stayed signed in as the customer until someone signed out. The session now ends by itself after "Session length" (30 minutes by default, 5 to 240): the customer is signed out and the storefront shows nothing of the account any more
+- Banner on the storefront. While you are connected as a customer, a bar at the bottom of every page says whose account you are looking at and when the session ends, with an "End session" button. A customer who signs in the ordinary way never sees it
+- Session record on the configuration page: who connected as which customer, from when to when and how the session ended. No password, no address of the computer and nothing of what was looked at is kept; records older than 180 days are removed. The entries in Advanced Parameters > Logs stay as they were
+
 ## 1.1.2
 
 ### Fixed
@@ -12,14 +19,3 @@ _Only customer-relevant changes are listed. Internal refactoring, tests and hous
 
 ### Fixed
 - With multistore, an employee can now only log in as customers of a shop they are allowed to manage. Before, an employee restricted to shop A could create a connect link for a customer of shop B. The customer's shop is now checked against the employee's shops (super administrators and employees with access to every shop are unaffected) when the link is created, and again when it is opened, so a link created before an employee lost access to that shop stops working. The page shows a notice instead of the button, and the refusal is written to the back-office log. Nothing changes with a single shop
-
-## 1.1.0
-
-### New
-- Multistore support. With several shops, the connect link is now built for the shop the customer belongs to (its domain, SSL setting and default language) instead of the shop selected in the back office, and the token is bound to that shop, so a link opened on another shop's domain is refused
-- The configuration page shows a notice when you are in the All shops or shop group context
-
-### Fixed
-- The signing secret is now stored once for the whole installation. Before, it was saved for the shop selected at the time, so a link created in one shop context could fail on another shop. An existing per-shop secret is promoted, not replaced
-- A link now logs in only a customer who may log in on the shop that opens it, by the same rule PrestaShop uses for customer logins (own shop, or the whole shop group when the group shares its customers). The link lifetime is read from the customer's shop
-- Links created before this update stop working once multistore is on (15 minutes by default); create a new one. Nothing changes with a single shop
