@@ -146,5 +146,14 @@ echo "\n9) Legacy two-part tokens are rejected after 1.0.3\n";
 $legacy = ($now + 100) . '.' . hash_hmac('sha256', '42|7|' . ($now + 100), test_secret());
 ok(!LoginAsCustomerToken::isValid(42, 7, $legacy), 'pre-1.0.3 expiry.sig shape fails');
 
+echo "\n10) Random values work without random_bytes (PHP 5.6)\n";
+$hex = LoginAsCustomerToken::randomHex(16);
+ok(strlen($hex) === 32 && ctype_xdigit($hex), 'randomHex(16) gives 32 hex characters');
+ok(LoginAsCustomerToken::randomHex(16) !== $hex, 'two values differ');
+ok(strlen(LoginAsCustomerToken::randomHex(32)) === 64, 'randomHex(32) gives 64 hex characters');
+$tokenSource = file_get_contents(__DIR__ . '/../classes/LoginAsCustomerToken.php');
+ok(substr_count($tokenSource, 'bin2hex(random_bytes(') === 1, 'random_bytes is only called inside randomHex');
+ok(strpos($tokenSource, "function_exists('random_bytes')") !== false, 'random_bytes is guarded');
+
 echo "\n" . ($fail === 0 ? "OK - all passed\n" : "$fail test(s) FAILED\n");
 exit($fail === 0 ? 0 : 1);

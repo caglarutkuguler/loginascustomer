@@ -4,6 +4,12 @@ All notable changes to this module are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.2.1
+
+### Fixed
+
+- **PHP 5.6 (PrestaShop 1.6).** The module could not be installed on PHP 5.6: the secret key and the connect links were created with a function that only exists from PHP 7, so the installation stopped with a fatal error. They now use OpenSSL there. Nothing changes on PHP 7 and later.
+
 ## 1.2.0
 
 ### Added

@@ -49,7 +49,7 @@ class LoginAsCustomerToken
     public static function generate($idCustomer, $idEmployee, $idShop = 0, $idShopGroup = null)
     {
         $expiry = time() + self::ttlSeconds($idShop, $idShopGroup);
-        $jti = bin2hex(random_bytes(16));
+        $jti = self::randomHex(16);
         $binding = self::bindingShopId($idShop);
 
         return $expiry . '.' . $jti . '.' . self::sign((int) $idCustomer, (int) $idEmployee, $expiry, $jti, $binding);
@@ -349,6 +349,34 @@ class LoginAsCustomerToken
     }
 
     /**
+     * Hex string from a cryptographically secure source. random_bytes() only exists from PHP 7;
+     * PHP 5.6 (PrestaShop 1.6) falls back to OpenSSL. Never falls back to a weak source: without
+     * either, the caller gets an exception instead of a guessable value.
+     *
+     * @param int $bytes
+     *
+     * @return string hex, twice as long as $bytes
+     *
+     * @throws Exception when no secure source is available
+     */
+    public static function randomHex($bytes)
+    {
+        $bytes = max(1, (int) $bytes);
+        if (function_exists('random_bytes')) {
+            return bin2hex(random_bytes($bytes));
+        }
+        if (function_exists('openssl_random_pseudo_bytes')) {
+            $strong = false;
+            $raw = openssl_random_pseudo_bytes($bytes, $strong);
+            if ($raw !== false && $strong === true && strlen($raw) === $bytes) {
+                return bin2hex($raw);
+            }
+        }
+
+        throw new Exception('Login as Customer: no secure random source (random_bytes or OpenSSL) on this server.');
+    }
+
+    /**
      * Ensure the global HMAC secret exists (install / upgrade). A secret that an
      * earlier version stored for one shop or shop group is promoted to the global
      * value (default shop first) instead of being replaced; a new one is only
@@ -362,7 +390,7 @@ class LoginAsCustomerToken
         if ($secret === '' || strlen($secret) < 32) {
             $secret = self::legacyScopedSecret();
             if ($secret === '') {
-                $secret = bin2hex(random_bytes(32));
+                $secret = self::randomHex(32);
             }
             if (method_exists('Configuration', 'updateGlobalValue')) {
                 Configuration::updateGlobalValue('LOGINASCUSTOMER_SECRET', $secret);

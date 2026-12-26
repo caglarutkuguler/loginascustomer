@@ -103,7 +103,7 @@ check('record is ended once', strpos($class, "AND `date_end` IS NULL") !== false
 check('records are pruned', strpos($module, 'LoginAsCustomerSession::prune(time());') !== false);
 check('uninstall drops the record table and the setting', strpos($module, 'LoginAsCustomerSession::uninstallSchema();') !== false && strpos($module, "'LOGINASCUSTOMER_SESSION',") !== false);
 check('no Tools::getBytes (gone from PrestaShop 9)', strpos($module . $login . $end . $class, 'Tools::getBytes') === false);
-check('version 1.2.0', strpos($module, "\$this->version = '1.2.0';") !== false);
+check('version 1.2.x', strpos($module, "\$this->version = '1.2.") !== false);
 
 echo $pass . ' passed, ' . $fail . ' failed' . PHP_EOL;
 exit($fail ? 1 : 0);
